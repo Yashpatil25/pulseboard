@@ -5,6 +5,7 @@ import { usePolling } from '../hooks/usePolling';
 import StatusBadge from '../components/StatusBadge';
 import MonitorForm from '../components/MonitorForm';
 import LatencyChart from '../components/LatencyChart';
+import Tile from '../components/Tile';
 import { timeAgo, uptime, ms, intervalLabel, duration } from '../format';
 
 export default function MonitorDetail() {
@@ -132,16 +133,6 @@ export default function MonitorDetail() {
         />
       )}
     </>
-  );
-}
-
-function Tile({ label, value, sub }) {
-  return (
-    <div className="card tile">
-      <div className="muted small">{label}</div>
-      <div className="tile-value">{value}</div>
-      {sub && <div className="muted small">{sub}</div>}
-    </div>
   );
 }
 

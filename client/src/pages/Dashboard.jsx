@@ -4,6 +4,7 @@ import { api } from '../api';
 import { usePolling } from '../hooks/usePolling';
 import StatusBadge from '../components/StatusBadge';
 import MonitorForm from '../components/MonitorForm';
+import Tile from '../components/Tile';
 import { timeAgo, uptime, ms, intervalLabel, duration } from '../format';
 
 async function loadDashboard() {
@@ -97,14 +98,5 @@ export default function Dashboard() {
 
       {adding && <MonitorForm onClose={() => setAdding(false)} onSaved={() => { setAdding(false); reload(); }} />}
     </>
-  );
-}
-
-function Tile({ label, value, tone }) {
-  return (
-    <div className={`card tile ${tone ?? ''}`}>
-      <div className="muted small">{label}</div>
-      <div className="tile-value">{value}</div>
-    </div>
   );
 }
