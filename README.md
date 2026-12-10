@@ -144,12 +144,13 @@ cd server
 npm test
 ```
 
-26 automated tests run against a **real in-memory MongoDB** (no mocks) and a local HTTP target server:
+29 automated tests run against a **real in-memory MongoDB** (no mocks) and a local HTTP target server:
 
 | Suite | What it proves |
 | --- | --- |
 | Auth API | registration, normalised emails, duplicate → 409, per-field validation, login, no user enumeration, token protection, malformed JSON → 400 |
 | Monitors API | defaults, URL/protocol/interval validation, **cross-user isolation** (404 on others' monitors), partial PATCH doesn't reset fields, pause closes incidents, cascade delete, 24 h uptime/latency maths, 404s |
+| Incidents API | **cross-user isolation** (exact list per user), `?status=open` filter, newest first, login required |
 | Checker & scheduler | 2xx = up, 5xx = down, timeouts, connection refused, one incident per outage + auto-resolve, results ignored if paused mid-check, **two concurrent schedulers check a monitor exactly once**, "check now" endpoint |
 | SSRF guard | private/loopback/link-local/IPv4-mapped IPv6 blocked, public IPs allowed, `localhost` resolved and blocked |
 
@@ -175,7 +176,20 @@ Pitfall avoided by design (and locked in by a test): sharing one zod schema with
 
 ## AI development experience — Code0
 
-_To be completed: see the Code0 activities section._
+I used **Code0 (CodeZero AI IDE by Frigga Labs)** in VS Code for the tasks below. For each one I checked its output against the code and tests myself rather than accepting it as-is.
+
+### 1. Understanding the scheduling logic (code explanation)
+
+- **Asked:** "Explain how a check flows through this app from the scheduler to the database. Why does `scheduler.js` use `findOneAndUpdate` before running a check?"
+- **What Code0 did:** searched the repo for `findOneAndUpdate` and `startScheduler`, read the scheduler, checker and all four models, then traced the full path: timer → due-monitor query (and the `{ isPaused, nextCheckAt }` index behind it) → atomic claim → HTTP check → writes to `monitors`, `checks` and `incidents`. It explained the claim as a lock without a lock collection. It also gave two points I hadn't put into words: claiming *before* the request keeps the race window to one database round trip instead of the whole timeout (up to 30 s), and a crash after claiming skips a check but never duplicates one.
+- **What I verified:** every claim matched `scheduler.js` and `checker.js`. Code0 said it had not opened the concurrency test, so I did: `checker.test.js` runs `runDueChecks` twice in parallel and asserts exactly one check is stored. I also noticed something it missed: the **Check now** endpoint calls `checkMonitor` directly, without the claim. A manual check can therefore coincide with a scheduled one (harmless, one extra check row, and intended because the user asked for it).
+
+### 2. Writing missing tests (testing)
+
+- **Asked:** "Write node:test + supertest tests for GET /api/incidents in server/tests, following the style of monitors.test.js: owner isolation (user B must not see user A's incidents) and the status=open filter."
+- **What Code0 did:** handed the draft to a test-writer helper while it read the controller, route and existing tests itself, then checked the draft against the real behaviour before writing `server/tests/incidents.test.js`. It produced 3 tests: owner isolation (compares the exact list each user gets back, so a leak in either direction fails), `?status=open` with newest-first ordering, and 401 without a token. It also flagged a real limitation: the unfiltered list is capped at 20 and sorted by start time, so an old incident that is still open can drop off it. The dashboard banner uses `?status=open`, so it is not affected.
+- **What I verified:** ran the suite: **29/29 passing**. Then I broke the code on purpose by removing `owner: req.userId` from `incident.controller.js`. The isolation test failed: Alice received 2 incidents, her own and Bob's. The other 28 tests still passed, which showed this test was the only guard on that leak. I restored the code with `git restore` and the suite was green again.
+- **Where I had to step in:** Code0 started `npm test` from its own terminal, which lacked my `MONGOMS_DOWNLOAD_DIR` setting, so the in-memory MongoDB began downloading 881 MB to the wrong drive. I stopped it, deleted the partial download and ran the tests myself with the variable set. The lesson: review commands an AI agent runs on your machine, not just the code it writes.
 
 ## Known limitations
 
