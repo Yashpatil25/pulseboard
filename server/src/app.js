@@ -12,7 +12,8 @@ export function createApp() {
   const app = express();
   app.set('trust proxy', 1); // behind Render's proxy; needed for correct client IPs in rate limiting
   app.use(helmet());
-  app.use(cors({ origin: env.clientOrigin.split(',') }));
+  // Browsers send the origin without a trailing slash, so normalise "https://x.app/ " to "https://x.app".
+  app.use(cors({ origin: env.clientOrigin.split(',').map((o) => o.trim().replace(/\/+$/, '')) }));
   app.use(express.json({ limit: '20kb' }));
 
   app.get('/api/health', (_req, res) =>
