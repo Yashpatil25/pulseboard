@@ -155,6 +155,7 @@ Manual end-to-end testing was done against real targets (GitHub API, Google, Clo
 ### Bugs found and fixed during testing
 
 - **Unhelpful "fetch failed" errors.** Node's `fetch` hides the real reason (e.g. `ECONNREFUSED`, `bad port`) inside `err.cause`, so failed checks showed a useless message. The checker now reports the underlying cause.
+- **Chart contradicted the stats.** For a monitor returning `HTTP 503`, the tile showed ~1000 ms average response but the chart was empty: it dropped every failed check, even ones that got a response. Failed checks are now plotted at their real latency as red dots (on the baseline only for timeouts/connection errors). Found by reviewing the UI screenshots.
 - **Wrong test assumption.** The first "connection refused" test used port 1, which `fetch` blocks by specification (`bad port`) before connecting. The test now uses a port that was just opened and closed, so it really exercises `ECONNREFUSED`.
 
 Pitfall avoided by design (and locked in by a test): sharing one zod schema with `.default()` values between create and update would make `PATCH { name }` silently reset the interval to 60 s, so defaults live only in the create schema.
