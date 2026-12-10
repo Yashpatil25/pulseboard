@@ -1,9 +1,12 @@
+import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, Link, Outlet } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext';
 import AuthPage from './pages/AuthPage';
 import Dashboard from './pages/Dashboard';
-import MonitorDetail from './pages/MonitorDetail';
 import Logo from './components/Logo';
+
+// Lazy so Recharts (via LatencyChart) ships in its own chunk, loaded only on a monitor page.
+const MonitorDetail = lazy(() => import('./pages/MonitorDetail'));
 
 function ProtectedLayout() {
   const { user, checking, logout } = useAuth();
@@ -39,7 +42,10 @@ export default function App() {
       <Route path="/register" element={<GuestOnly><AuthPage mode="register" /></GuestOnly>} />
       <Route element={<ProtectedLayout />}>
         <Route path="/" element={<Dashboard />} />
-        <Route path="/monitors/:id" element={<MonitorDetail />} />
+        <Route
+          path="/monitors/:id"
+          element={<Suspense fallback={<div className="center muted">Loading…</div>}><MonitorDetail /></Suspense>}
+        />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
