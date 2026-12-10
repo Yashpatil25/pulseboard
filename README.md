@@ -1,0 +1,182 @@
+# PulseBoard — uptime monitoring & incident tracking (MERN)
+
+**PulseBoard checks your websites and APIs on a schedule, records response times, and opens an incident the moment something goes down — then closes it automatically when it recovers.**
+
+> Live demo: _coming soon_ · API health: _coming soon_
+
+![Dashboard](docs/screenshots/dashboard.png)
+
+## The problem
+
+Small teams and solo developers often find out their site is down from an angry user. Commercial monitoring tools are either paid or overkill. PulseBoard is a self-hostable monitor that answers three questions at a glance:
+
+1. **Is everything up right now?**
+2. **How fast is it responding?**
+3. **When did it break, for how long, and why?**
+
+## Features
+
+- **Accounts** — register / log in with JWT; every user sees only their own monitors (enforced on every query, tested).
+- **Monitors** — add any `http(s)` URL with a name, method (`GET`/`HEAD`), check interval (30 s – 15 min) and timeout.
+- **Automatic checks** — a background scheduler in the API checks each due monitor, measures latency and stores the result.
+- **Incidents** — the first failed check opens an incident with its cause (`HTTP 503`, `Timed out after 10000 ms`, `ENOTFOUND`…); the first successful check resolves it and records the outage duration.
+- **Dashboard** — live status of all monitors, 24 h uptime %, average response time, and a banner for ongoing incidents. Refreshes every 15 s.
+- **Monitor detail** — 24 h response-time chart with failures marked, a status-page style bar of recent checks, incident history, plus **Check now**, **Pause/Resume**, **Edit** and **Delete**.
+- **Validation & errors** — every input is validated on the server (zod) with per-field messages shown in the form; all API errors return a consistent `{ error, details? }` JSON shape.
+- **Security** — bcrypt password hashing, rate-limited auth routes, Helmet headers, CORS allow-list, JSON body size limit, and **SSRF protection**: the checker refuses URLs that resolve to private/internal addresses (e.g. the cloud metadata endpoint `169.254.169.254`) and does not follow redirects.
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Frontend | React 19, React Router 7, Recharts, Vite, plain CSS |
+| Backend | Node.js 22, Express 5, Zod, JSON Web Tokens, bcrypt |
+| Database | MongoDB (Atlas) with Mongoose 9 |
+| Testing | Node's built-in test runner, Supertest, mongodb-memory-server (real MongoDB in memory) |
+| Deployment | Render (API), Vercel (frontend), MongoDB Atlas |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  UI[React SPA] -- REST + JWT --> API[Express API]
+  API --> DB[(MongoDB)]
+  S[Scheduler<br/>every 10 s] -- due monitors --> C[Checker]
+  C -- HTTP request --> T((Target sites))
+  C -- check result,<br/>open/resolve incident --> DB
+  S -. runs inside .- API
+```
+
+```
+server/
+  src/
+    config/env.js            env vars, validated at startup
+    models/                  User, Monitor, Check (TTL 7 days), Incident
+    validators/schemas.js    zod request schemas
+    middleware/              auth (JWT), validate (zod), error handler
+    controllers/             request handlers - thin, call services
+    routes/                  URL -> middleware -> controller
+    services/
+      checker.js             performs one HTTP check, records result, opens/resolves incidents
+      scheduler.js           finds due monitors and claims them atomically
+      urlGuard.js            SSRF protection
+      stats.js               24 h uptime / latency aggregation
+    app.js / server.js       app factory (used by tests) / process entry
+  tests/                     API, checker, scheduler and SSRF tests
+client/
+  src/
+    api.js                   fetch wrapper: token, JSON, error normalisation
+    auth/AuthContext.jsx     session state
+    hooks/usePolling.js      live-refresh hook
+    pages/                   AuthPage, Dashboard, MonitorDetail
+    components/              MonitorForm, LatencyChart, StatusBadge, Modal…
+```
+
+### Data model
+
+| Collection | Key fields | Notes |
+| --- | --- | --- |
+| `users` | name, email (unique), passwordHash | hash is never returned by the API |
+| `monitors` | owner, name, url, method, intervalSec, timeoutMs, isPaused, status, lastCheckedAt, nextCheckAt | latest state is stored on the monitor so the dashboard never scans history |
+| `checks` | monitor, ok, statusCode, responseMs, error, createdAt | **TTL index** deletes checks after 7 days to bound storage |
+| `incidents` | monitor, owner, cause, startedAt, resolvedAt | **partial unique index**: the database guarantees at most one open incident per monitor |
+
+### Design decisions worth calling out
+
+- **Atomic scheduling.** The scheduler claims a monitor with `findOneAndUpdate({ nextCheckAt <= now }, { nextCheckAt: now + interval })`. If two ticks — or two server instances — overlap, only one gets the document, so a site is never checked twice. A test runs two schedulers concurrently to prove it.
+- **The database enforces the incident rule.** Instead of "read status, then decide", a failed check always tries to insert an incident; the partial unique index rejects a second open one. No race conditions.
+- **Thin controllers, fat services.** HTTP concerns live in controllers; checking/scheduling logic lives in services and is tested without HTTP.
+- **Express 5** forwards errors from `async` handlers automatically, so there are no try/catch wrappers in controllers — everything flows to one error handler.
+
+## API
+
+All routes except auth require `Authorization: Bearer <token>`.
+
+| Method | Route | Description |
+| --- | --- | --- |
+| POST | `/api/auth/register` | Create account → `{ token, user }` |
+| POST | `/api/auth/login` | Log in → `{ token, user }` |
+| GET | `/api/auth/me` | Current user |
+| GET | `/api/monitors` | List monitors with 24 h stats |
+| POST | `/api/monitors` | Create monitor |
+| GET | `/api/monitors/:id` | Monitor with 24 h stats |
+| PATCH | `/api/monitors/:id` | Update any subset of fields, incl. `isPaused` |
+| DELETE | `/api/monitors/:id` | Delete monitor and its history |
+| GET | `/api/monitors/:id/checks?hours=24` | Raw checks (max 24 h) |
+| GET | `/api/monitors/:id/incidents` | Incident history |
+| POST | `/api/monitors/:id/check` | Run a check immediately |
+| GET | `/api/incidents?status=open` | Recent / ongoing incidents across all monitors |
+| GET | `/api/health` | Liveness + DB connection state |
+
+Errors: `400` validation (with `details[]`), `401` not logged in, `404` not found **or not yours**, `409` conflict, `429` too many auth attempts, `500` (message hidden, logged server-side).
+
+## Setup & running locally
+
+**Prerequisites:** Node.js 22+, and a MongoDB connection string (free [MongoDB Atlas](https://www.mongodb.com/atlas) cluster, or a local `mongod`).
+
+```bash
+git clone https://github.com/Yashpatil25/pulseboard.git
+cd pulseboard
+
+# 1. API
+cd server
+npm install
+cp .env.example .env        # then set MONGODB_URI and JWT_SECRET
+npm run dev                 # http://localhost:5000
+
+# 2. Frontend (new terminal)
+cd client
+npm install
+npm run dev                 # http://localhost:5173 (proxies /api to :5000)
+```
+
+Open http://localhost:5173, create an account, and add a monitor such as `https://api.github.com`. To see an incident, add `https://httpbin.org/status/503`.
+
+> Monitoring `localhost` targets is blocked by the SSRF guard. Set `ALLOW_PRIVATE_TARGETS=true` in `server/.env` for local experiments only.
+
+## Testing
+
+```bash
+cd server
+npm test
+```
+
+26 automated tests run against a **real in-memory MongoDB** (no mocks) and a local HTTP target server:
+
+| Suite | What it proves |
+| --- | --- |
+| Auth API | registration, normalised emails, duplicate → 409, per-field validation, login, no user enumeration, token protection, malformed JSON → 400 |
+| Monitors API | defaults, URL/protocol/interval validation, **cross-user isolation** (404 on others' monitors), partial PATCH doesn't reset fields, pause closes incidents, cascade delete, 24 h uptime/latency maths, 404s |
+| Checker & scheduler | 2xx = up, 5xx = down, timeouts, connection refused, one incident per outage + auto-resolve, results ignored if paused mid-check, **two concurrent schedulers check a monitor exactly once**, "check now" endpoint |
+| SSRF guard | private/loopback/link-local/IPv4-mapped IPv6 blocked, public IPs allowed, `localhost` resolved and blocked |
+
+Manual end-to-end testing was done against real targets (GitHub API, Google, Cloudflare, httpbin 503) through the UI.
+
+### Bugs found and fixed during testing
+
+- **Unhelpful "fetch failed" errors.** Node's `fetch` hides the real reason (e.g. `ECONNREFUSED`, `bad port`) inside `err.cause`, so failed checks showed a useless message. The checker now reports the underlying cause.
+- **Wrong test assumption.** The first "connection refused" test used port 1, which `fetch` blocks by specification (`bad port`) before connecting. The test now uses a port that was just opened and closed, so it really exercises `ECONNREFUSED`.
+
+Pitfall avoided by design (and locked in by a test): sharing one zod schema with `.default()` values between create and update would make `PATCH { name }` silently reset the interval to 60 s, so defaults live only in the create schema.
+
+## Screenshots
+
+| | |
+| --- | --- |
+| ![Monitor detail](docs/screenshots/monitor-detail.png) | ![Incident](docs/screenshots/monitor-down.png) |
+| ![Add monitor validation](docs/screenshots/add-monitor.png) | ![Login](docs/screenshots/login.png) |
+
+## AI development experience — Code0
+
+_To be completed: see the Code0 activities section._
+
+## Known limitations
+
+- **Single-region checks.** Checks run from wherever the API is hosted, so a regional network issue can look like an outage. Production tools confirm failures from several locations.
+- **One failure opens an incident.** There's no "N consecutive failures" threshold yet, so a single blip creates a short incident.
+- **No notifications.** Incidents are shown in the UI only; email/Slack/webhook alerts would be the next feature.
+- **Free hosting sleeps.** Render's free tier stops the API after ~15 min without traffic, which also pauses the scheduler until the next request wakes it.
+- **DNS rebinding.** The SSRF guard resolves the host before the request, but `fetch` resolves again; a malicious DNS server could return a different address the second time. Pinning the resolved IP would close this.
+- **JWT in localStorage.** Simple and fine for this scope, but an httpOnly cookie would be safer against XSS.
+- **Charts are limited to 24 h of raw points.** Longer ranges would need server-side bucketing (`$dateTrunc`).
+- No frontend unit tests; the UI was tested manually.

@@ -1,0 +1,19 @@
+# Render Blueprint for the API. Frontend is deployed separately on Vercel (client/).
+services:
+  - type: web
+    name: pulseboard-api
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: MONGODB_URI
+        sync: false # paste your Atlas connection string in the Render dashboard
+      - key: CLIENT_ORIGIN
+        sync: false # your Vercel URL, e.g. https://pulseboard.vercel.app
+      - key: JWT_SECRET
+        generateValue: true
