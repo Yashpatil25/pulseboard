@@ -2,7 +2,10 @@
 
 **PulseBoard checks your websites and APIs on a schedule, records response times, and opens an incident the moment something goes down — then closes it automatically when it recovers.**
 
-> Live demo: _coming soon_ · API health: _coming soon_
+> **Live demo: https://pulseboard-taupe.vercel.app** · API health: https://pulseboard-api-ztfo.onrender.com/api/health
+>
+> Demo login: `demo@pulseboard.dev` / `demo12345` (or create your own account).
+> The API runs on Render's free tier and sleeps when idle, so the **first request can take ~50 seconds** while it wakes up.
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
@@ -130,7 +133,7 @@ npm install
 npm run dev                 # http://localhost:5173 (proxies /api to :5000)
 ```
 
-Open http://localhost:5173, create an account, and add a monitor such as `https://api.github.com`. To see an incident, add `https://httpbin.org/status/503`.
+Open http://localhost:5173, create an account, and add a monitor such as `https://example.com`. To see an incident, add `https://httpbin.org/status/503`.
 
 > Monitoring `localhost` targets is blocked by the SSRF guard. Set `ALLOW_PRIVATE_TARGETS=true` in `server/.env` for local experiments only.
 
@@ -150,7 +153,9 @@ npm test
 | Checker & scheduler | 2xx = up, 5xx = down, timeouts, connection refused, one incident per outage + auto-resolve, results ignored if paused mid-check, **two concurrent schedulers check a monitor exactly once**, "check now" endpoint |
 | SSRF guard | private/loopback/link-local/IPv4-mapped IPv6 blocked, public IPs allowed, `localhost` resolved and blocked |
 
-Manual end-to-end testing was done against real targets (GitHub API, Google, Cloudflare, httpbin 503) through the UI.
+Manual end-to-end testing was done through the UI against real targets (Google, Cloudflare, Wikipedia, example.com, httpbin 503), both locally and on the deployed stack (Vercel → Render → Atlas), including sign-up, "check now", incident opening and the SSRF guard in production.
+
+**A real-world finding:** a monitor on `https://api.github.com` every 30 s dropped to ~76% uptime after about 20 minutes. GitHub allows 60 unauthenticated requests per hour and started answering `403`. PulseBoard reported it correctly as an outage, but it shows that check intervals must respect the target's rate limits. That's why the demo uses targets without strict limits.
 
 ### Bugs found and fixed during testing
 
@@ -176,7 +181,7 @@ _To be completed: see the Code0 activities section._
 - **Single-region checks.** Checks run from wherever the API is hosted, so a regional network issue can look like an outage. Production tools confirm failures from several locations.
 - **One failure opens an incident.** There's no "N consecutive failures" threshold yet, so a single blip creates a short incident.
 - **No notifications.** Incidents are shown in the UI only; email/Slack/webhook alerts would be the next feature.
-- **Free hosting sleeps.** Render's free tier stops the API after ~15 min without traffic, which also pauses the scheduler until the next request wakes it.
+- **Free hosting sleeps.** Render's free tier stops the API after ~15 min without traffic, which also pauses the scheduler until the next request wakes it, so the live demo's charts have gaps. A paid instance (or a separate always-on worker) fixes this.
 - **DNS rebinding.** The SSRF guard resolves the host before the request, but `fetch` resolves again; a malicious DNS server could return a different address the second time. Pinning the resolved IP would close this.
 - **JWT in localStorage.** Simple and fine for this scope, but an httpOnly cookie would be safer against XSS.
 - **Charts are limited to 24 h of raw points.** Longer ranges would need server-side bucketing (`$dateTrunc`).
