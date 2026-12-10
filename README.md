@@ -191,6 +191,13 @@ I used **Code0 (CodeZero AI IDE by Frigga Labs)** in VS Code for the tasks below
 - **What I verified:** ran the suite: **29/29 passing**. Then I broke the code on purpose by removing `owner: req.userId` from `incident.controller.js`. The isolation test failed: Alice received 2 incidents, her own and Bob's. The other 28 tests still passed, which showed this test was the only guard on that leak. I restored the code with `git restore` and the suite was green again.
 - **Where I had to step in:** Code0 started `npm test` from its own terminal, which lacked my `MONGOMS_DOWNLOAD_DIR` setting, so the in-memory MongoDB began downloading 881 MB to the wrong drive. I stopped it, deleted the partial download and ran the tests myself with the variable set. The lesson: review commands an AI agent runs on your machine, not just the code it writes.
 
+### 3. Removing duplicated UI code (refactoring)
+
+- **Asked:** "Extract the duplicated Tile component from client/src/pages/Dashboard.jsx and MonitorDetail.jsx into client/src/components/Tile.jsx, supporting both the `tone` and `sub` props, and use it in both pages. Don't run any commands; I'll run the build myself." (After Task 2, I kept command execution on my side.)
+- **What Code0 did:** found both copies. They had drifted apart: the Dashboard version had `tone` (green/red numbers), and the MonitorDetail version had `sub` (the "every 30s" line). It merged them into one default-exported `Tile` with both props, deleted the local copies and added the imports. Every place that uses `Tile` stayed unchanged. It also pointed out one side effect: tiles without a `tone` now get the class `"card tile "` with a trailing space, which browsers ignore.
+- **What I verified:** read the diff (19 lines removed, one 10-line component added), ran `npm run build` (success) and compared both pages in the browser with the earlier screenshots: the coloured Up/Down tiles and the "every 30s" line render exactly as before.
+- **Where Code0 was wrong:** its summary said the Task 2 tests "still haven't run", because it remembered its own interrupted run. By then I had already run them myself (29/29). An AI's status report is only as current as what it saw.
+
 ## Known limitations
 
 - **Single-region checks.** Checks run from wherever the API is hosted, so a regional network issue can look like an outage. Production tools confirm failures from several locations.
