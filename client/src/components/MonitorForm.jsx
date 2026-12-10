@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../api';
 import Modal from './Modal';
 import { FieldError, fieldErrors } from './FieldError';
+import { normaliseUrl } from '../format';
 
 const INTERVALS = [
   [30, 'Every 30 seconds'],
@@ -15,7 +16,7 @@ const TIMEOUTS = [5000, 10000, 20000, 30000];
 export default function MonitorForm({ monitor, onClose, onSaved }) {
   const [form, setForm] = useState({
     name: monitor?.name ?? '',
-    url: monitor?.url ?? 'https://',
+    url: monitor?.url ?? '',
     method: monitor?.method ?? 'GET',
     intervalSec: monitor?.intervalSec ?? 60,
     timeoutMs: monitor?.timeoutMs ?? 10000,
@@ -29,10 +30,12 @@ export default function MonitorForm({ monitor, onClose, onSaved }) {
     e.preventDefault();
     setBusy(true);
     setError(null);
+    const body = { ...form, url: normaliseUrl(form.url) };
+    setForm(body); // show the cleaned URL if the server still rejects it
     try {
       const res = monitor
-        ? await api(`/monitors/${monitor._id}`, { method: 'PATCH', body: form })
-        : await api('/monitors', { method: 'POST', body: form });
+        ? await api(`/monitors/${monitor._id}`, { method: 'PATCH', body })
+        : await api('/monitors', { method: 'POST', body });
       onSaved(res.monitor);
     } catch (err) {
       setError(err);

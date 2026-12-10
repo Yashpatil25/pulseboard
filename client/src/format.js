@@ -16,6 +16,12 @@ export function duration(ms) {
   return h < 24 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 
-export const uptime = (pct) => (pct == null ? '—' : `${pct}%`);
+/** Cleans what people paste into the URL box: "https://https://x.com" -> "https://x.com", "x.com" -> "https://x.com". */
+export function normaliseUrl(raw) {
+  const url = raw.trim().replace(/^(https?:\/\/)+(?=https?:\/\/)/i, '');
+  return !url || /^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? url : `https://${url}`;
+}
+
+export const uptime =(pct) => (pct == null ? '—' : `${pct}%`);
 export const ms = (v) => (v == null ? '—' : `${v} ms`);
 export const intervalLabel = (sec) => (sec < 60 ? `${sec}s` : `${sec / 60}m`);
