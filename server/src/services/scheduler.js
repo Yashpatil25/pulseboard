@@ -18,7 +18,7 @@ export async function runDueChecks(now = new Date()) {
       const claimed = await Monitor.findOneAndUpdate(
         { _id, isPaused: false, nextCheckAt: { $lte: now } },
         { nextCheckAt: new Date(now.getTime() + intervalSec * 1000) },
-        { new: true }
+        { returnDocument: 'after' }
       );
       if (claimed) await checkMonitor(claimed);
     })
