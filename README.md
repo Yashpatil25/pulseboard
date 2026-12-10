@@ -198,6 +198,20 @@ I used **Code0 (CodeZero AI IDE by Frigga Labs)** in VS Code for the tasks below
 - **What I verified:** read the diff (19 lines removed, one 10-line component added), ran `npm run build` (success) and compared both pages in the browser with the earlier screenshots: the coloured Up/Down tiles and the "every 30s" line render exactly as before.
 - **Where Code0 was wrong:** its summary said the Task 2 tests "still haven't run", because it remembered its own interrupted run. By then I had already run them myself (29/29). An AI's status report is only as current as what it saw.
 
+### 4. Fixing the bundle-size warning (performance)
+
+- **Asked:** "The Vite build warns about a 707 kB chunk, mostly from Recharts. Lazy-load the MonitorDetail page with React.lazy and Suspense so Recharts only loads when a monitor page is opened. Don't run any commands; I'll run the build myself."
+- **What Code0 did:** first confirmed that the change would work: Recharts is imported only by `LatencyChart`, which only `MonitorDetail` uses. Then it changed one file, `App.jsx`: `MonitorDetail` became `lazy(() => import(...))` and its route was wrapped in `<Suspense>` with the app's existing "Loading…" style. It also warned that nothing catches a failed chunk download, for example in a tab left open during a redeploy.
+- **What I verified (measured):**
+
+  | Build | Main JS chunk | gzip | Warning |
+  | --- | --- | --- | --- |
+  | Before | 707.55 kB | 209.19 kB | yes (> 500 kB) |
+  | After | **272.77 kB** | **86.84 kB** | none |
+
+  The dashboard and login now download ~59% less JavaScript. Recharts moved into a 436 kB `MonitorDetail` chunk, which is fetched only when a monitor page is opened. The UI smoke test (login → dashboard → monitor page waits for the chart to render) still passes.
+- **Checking Code0's warning:** I tested it against the live site. Because of the SPA rewrite in `vercel.json`, a request for a chunk that no longer exists returns `index.html` with status 200 instead of a 404. A tab opened before a redeploy would therefore fail to load the monitor page, so the risk is real.
+
 ## Known limitations
 
 - **Single-region checks.** Checks run from wherever the API is hosted, so a regional network issue can look like an outage. Production tools confirm failures from several locations.
